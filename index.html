@@ -97,6 +97,7 @@ dialog.crop-dialog.edit-dialog{width:min(880px,95vw);max-width:none;max-height:9
 #editStage[data-tool=pan]:active,#editStage[data-tool=pan]:active #editCanvas{cursor:grabbing!important}
 #editSurface{display:flex;width:max-content;min-width:100%;justify-content:center}
 #editCanvas{flex:none;margin:0;max-width:none;max-height:none}
+#editStage.middle-panning,#editStage.middle-panning #editCanvas{cursor:grabbing!important}
 </style>
 </head>
 <body>
@@ -122,6 +123,7 @@ dialog.crop-dialog.edit-dialog{width:min(880px,95vw);max-width:none;max-height:9
 <section class="panel">
   <div class="bar">
     <button id="process" class="primary" disabled>开始 1:1 裁剪</button>
+    <button id="resetBatch" disabled title="保留已添加图片，清除当前裁剪结果和手动编辑">恢复初始原图</button>
     <span class="spacer"></span>
     <button id="download" disabled>下载结果 ZIP</button>
   </div>
@@ -189,7 +191,7 @@ dialog.crop-dialog.edit-dialog{width:min(880px,95vw);max-width:none;max-height:9
       <div class="zoom-controls" role="group" aria-label="操作区视图">
         <label for="editZoom">缩放</label>
         <select id="editZoom"><option value="1">适合窗口</option><option value="2">2×</option><option value="3">3×</option></select>
-        <button id="editPan" type="button" aria-pressed="false" disabled>平移</button>
+        <button id="editPan" type="button" aria-pressed="false" title="也可按住鼠标中键直接拖动" disabled>平移</button>
       </div>
       <div id="editStage"><div id="editSurface"><canvas id="editCanvas" aria-label="原图编辑区"></canvas></div></div>
     </div>
@@ -204,7 +206,7 @@ dialog.crop-dialog.edit-dialog{width:min(880px,95vw);max-width:none;max-height:9
 </dialog>
 
 <script src="jszip.min.js"></script>
-<script src="app.js?v=local-image-edit-5"></script>
+<script src="app.js?v=local-image-edit-6"></script>
 </main>
 </body>
 </html>
