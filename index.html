@@ -85,6 +85,9 @@ dialog::backdrop{background:#111827b8}
 #editBrushSize{max-width:30vw;margin:0}
 #brushCursor{position:fixed;z-index:3;pointer-events:none;box-shadow:0 0 0 1px #fff,0 0 0 2px #152039;border-radius:50%;transform:translate(-50%,-50%)}
 @media(max-width:410px){.edit-toolbar{padding:7px}.edit-toolset button{padding:7px 7px;font-size:14px}.edit-setting{gap:5px}}
+#editStage{padding:12px;border:1px dashed transparent;border-radius:7px}
+#editStage[data-tool=patch]{touch-action:none;cursor:crosshair;border-color:#a6b7d3;background:#eaf0fa}
+#brushCursor[data-sizing=true]{box-shadow:0 0 0 1px #fff,0 0 0 2px #285cdd}
 </style>
 </head>
 <body>
@@ -172,7 +175,7 @@ dialog::backdrop{background:#111827b8}
   <span id="brushCursor" aria-hidden="true" hidden></span>
   <p id="cropHelp" class="muted" aria-live="polite"></p>
   <div class="edit-panes">
-    <div class="edit-pane"><strong>原图操作区</strong><canvas id="editCanvas" aria-label="原图编辑区"></canvas></div>
+    <div class="edit-pane"><strong>原图操作区</strong><div id="editStage"><canvas id="editCanvas" aria-label="原图编辑区"></canvas></div></div>
     <div class="edit-pane"><strong>1:1 导出预览</strong><canvas id="editOutput" width="360" height="360" aria-label="方图预览"></canvas></div>
   </div>
   <div id="moveControls"><label for="cropPosition">裁剪位置</label><input id="cropPosition" type="range" min="0" max="100" step="1" value="50"><button id="editCenter">回到居中</button></div>
@@ -184,7 +187,7 @@ dialog::backdrop{background:#111827b8}
 </dialog>
 
 <script src="jszip.min.js"></script>
-<script src="app.js?v=local-image-edit-3"></script>
+<script src="app.js?v=local-image-edit-4"></script>
 </main>
 </body>
 </html>
