@@ -136,8 +136,14 @@ dialog::backdrop{background:#111827b8}
     <label for="editFit">构图</label><select id="editFit"><option value="crop">拖框裁剪</option><option value="fit">完整保留（补白边）</option></select>
     <button id="editMove" type="button" aria-pressed="true">拖裁剪框</button>
     <button id="editPatch" type="button" aria-pressed="false">框选去黑边</button>
+    <button id="editBrush" type="button" aria-pressed="false">涂抹笔</button>
     <label for="editColor">填色</label><input id="editColor" type="color" value="#ffffff">
     <button id="editSample" type="button" aria-pressed="false">吸取底色</button>
+  </div>
+  <div id="brushControls" class="bar" hidden>
+    <label for="editBrushSize">笔刷粗细</label>
+    <input id="editBrushSize" type="range" min="2" max="120" value="18">
+    <output id="brushSizeText" for="editBrushSize">18 px</output>
   </div>
   <p id="cropHelp" class="muted" aria-live="polite"></p>
   <div class="edit-panes">
@@ -153,7 +159,7 @@ dialog::backdrop{background:#111827b8}
 </dialog>
 
 <script src="jszip.min.js"></script>
-<script src="app.js?v=local-image-edit-1"></script>
+<script src="app.js?v=local-image-edit-2"></script>
 </main>
 </body>
 </html>
