@@ -6,7 +6,26 @@ let busy=false;
 let cropTarget=null;
 
 function status(message){$("#status").textContent=message}
-function updateControls(){
+function cropSide(file){return Math.min(file.width,file.height)}
+function batchPlan(list,mode){
+  let smallest=null;
+  if(mode==="minimum"){
+    for(const file of list)if(!smallest||cropSide(file)<cropSide(smallest))smallest=file;
+  }
+  return {smallest,side:smallest?cropSide(smallest):null};
+}
+function plannedSide(file,plan){return plan.side??cropSide(file)}
+function currentPlan(){return batchPlan(files,$("#sizeMode").value)}
+function reconcileResults(plan){
+  for(const file of files)if(file.result&&file.result.width!==plannedSide(file,plan))clearResult(file);
+}
+function updateControls(plan=currentPlan()){
+  $("#sizeMode").disabled=busy;
+  const label=$("#sizeSummary");
+  label.textContent=!files.length?"添加图片后显示本批输出尺寸。":plan.smallest
+    ?"本批统一为 "+plan.side+" × "+plan.side+" · 最小图："+plan.smallest.name+
+      " · "+files.filter(f=>cropSide(f)>plan.side).length+" 张缩小，不放大。"
+    :"每张保留各自可裁成的最大正方形尺寸，不放大。";
   const ready=files.filter(file=>file.result).length;
   const waiting=files.filter(file=>!file.result).length;
   $("#choose").disabled=busy;
@@ -22,6 +41,7 @@ async function add(blob,name){
   const bitmap=await createImageBitmap(blob);
   const width=bitmap.width,height=bitmap.height;
   bitmap.close();
+  if(width*height>60000000)throw Error("图片尺寸过大");
   files.push({
     blob,
     name:name.split(/[\\/]/).pop(),
@@ -69,6 +89,7 @@ function cropObjectPosition(file){
   return file.width>file.height?file.position+"% 50%":"50% "+file.position+"%";
 }
 function render(){
+  const plan=currentPlan();reconcileResults(plan);
   const grid=$("#grid");grid.replaceChildren();
   for(const file of files){
     const card=document.createElement("div");card.className="item";
@@ -82,7 +103,7 @@ function render(){
     const meta=document.createElement("div");meta.className="meta";
     meta.textContent=file.error?"未成功 · "+file.error:file.result
       ?"1:1 · "+file.result.width+" × "+file.result.height+" JPG"
-      :file.width+" × "+file.height+" · 待裁剪";
+      :file.width+" × "+file.height+" → "+plannedSide(file,plan)+" × "+plannedSide(file,plan);
     const actions=document.createElement("div");actions.className="item-actions";
     if(file.width!==file.height){
       const adjust=document.createElement("button");adjust.textContent="调整位置";
@@ -97,23 +118,32 @@ function render(){
     actions.append(remove);
     card.append(trigger,name,meta,actions);grid.append(card);
   }
-  updateControls();
+  updateControls(plan);
 }
 function canvasBlob(canvas){return new Promise((resolve,reject)=>canvas.toBlob(blob=>blob?resolve(blob):reject(Error("JPG 导出失败")),"image/jpeg",0.95))}
-async function processOne(file){
+async function isJpeg(blob){
+  const head=new Uint8Array(await blob.slice(0,3).arrayBuffer());
+  return head[0]===255&&head[1]===216&&head[2]===255;
+}
+async function processOne(file,target){
+  if(target===file.width&&target===file.height&&await isJpeg(file.blob)){
+    return {blob:file.blob,width:target,height:target};
+  }
   const bitmap=await createImageBitmap(file.blob);
   const width=bitmap.width,height=bitmap.height;
-  if(width*height>60000000){bitmap.close();throw Error("图片尺寸过大");}
-  const side=Math.min(width,height);
-  const canvas=document.createElement("canvas");canvas.width=canvas.height=side;
-  const ctx=canvas.getContext("2d");
-  ctx.fillStyle="#fff";ctx.fillRect(0,0,side,side);
-  ctx.imageSmoothingQuality="high";
-  const offsetX=Math.round((width-side)*file.position/100);
-  const offsetY=Math.round((height-side)*file.position/100);
-  ctx.drawImage(bitmap,offsetX,offsetY,side,side,0,0,side,side);
-  bitmap.close();
-  return {blob:await canvasBlob(canvas),width:side,height:side};
+  try{
+    if(width*height>60000000)throw Error("图片尺寸过大");
+    const side=Math.min(width,height);
+    if(target>side)throw Error("目标尺寸不可大于可裁方尺寸");
+    const canvas=document.createElement("canvas");canvas.width=canvas.height=target;
+    const ctx=canvas.getContext("2d");
+    ctx.fillStyle="#fff";ctx.fillRect(0,0,target,target);
+    ctx.imageSmoothingQuality="high";
+    const offsetX=Math.round((width-side)*file.position/100);
+    const offsetY=Math.round((height-side)*file.position/100);
+    ctx.drawImage(bitmap,offsetX,offsetY,side,side,0,0,target,target);
+    return {blob:await canvasBlob(canvas),width:target,height:target};
+  }finally{bitmap.close()}
 }
 
 let viewerFile=null,viewerOriginal=false;
@@ -159,6 +189,7 @@ $("#cropEnd").onclick=()=>{$("#cropPosition").value="100";$("#cropPosition").dis
 $("#cropCenter").onclick=()=>{$("#cropPosition").value="50";$("#cropPosition").dispatchEvent(new Event("input"))};
 $("#cropDone").onclick=()=>$("#cropDialog").close();
 
+$("#sizeMode").onchange=()=>{if(!busy){render();status("")}};
 $("#choose").onclick=()=>$("#files").click();
 $("#folderBtn").onclick=()=>$("#folder").click();
 for(const input of [$("#files"),$("#folder")]){
@@ -194,12 +225,13 @@ drop.ondrop=async event=>{
 $("#process").onclick=async()=>{
   if(busy)return;
   busy=true;render();
+  const plan=currentPlan();
   const errors=[];let processed=0;
   for(let index=0;index<files.length;index++){
     const file=files[index];if(file.result)continue;
     status("正在裁剪 "+(index+1)+" / "+files.length+" · "+file.name);
     try{
-      file.result=await processOne(file);
+      file.result=await processOne(file,plannedSide(file,plan));
       file.error=null;
       file.resultUrl=URL.createObjectURL(file.result.blob);processed++;
     }catch(error){file.error=error.message;errors.push(file.name+"："+error.message)}
@@ -229,4 +261,5 @@ $("#download").onclick=async()=>{
   busy=false;render();
 };
 updateControls();
+
 
