@@ -71,6 +71,20 @@ dialog::backdrop{background:#111827b8}
 #moveControls{margin:10px 0}
 #cropPosition{vertical-align:middle;max-width:35vw}
 @media(max-width:650px){.edit-panes{grid-template-columns:1fr 1fr;gap:6px}.edit-pane{padding:4px}.edit-pane canvas{max-height:32dvh}}
+.edit-toolbar{margin:.7rem 0;background:#f5f7fb;border:1px solid #dbe4f1;border-radius:12px;padding:9px 11px}
+.edit-main,.edit-settings,.edit-setting{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.edit-main{justify-content:space-between}
+.edit-settings{border-top:1px solid #e0e8f3;margin-top:8px;padding-top:8px;gap:10px 18px}
+.edit-toolset{display:flex;flex:0 0 auto;gap:3px;border-radius:9px;background:#e8eef8;padding:3px;max-width:100%}
+.edit-toolset button,.edit-setting button{padding:7px 11px;white-space:nowrap}
+.edit-toolset button[aria-pressed=true],.edit-setting button[aria-pressed=true]{background:#285cdd;color:#fff}
+.edit-setting label,.edit-setting output{white-space:nowrap}
+.edit-setting select{padding:6px;border:1px solid #cdd8eb;border-radius:7px;background:#fff}
+.edit-setting input[type=color]{width:32px;height:31px}
+#brushSizeText{min-width:46px;font-variant-numeric:tabular-nums}
+#editBrushSize{max-width:30vw;margin:0}
+#brushCursor{position:fixed;z-index:3;pointer-events:none;box-shadow:0 0 0 1px #fff,0 0 0 2px #152039;border-radius:50%;transform:translate(-50%,-50%)}
+@media(max-width:410px){.edit-toolbar{padding:7px}.edit-toolset button{padding:7px 7px;font-size:14px}.edit-setting{gap:5px}}
 </style>
 </head>
 <body>
@@ -132,19 +146,30 @@ dialog::backdrop{background:#111827b8}
 
 <dialog id="cropDialog" class="crop-dialog edit-dialog" aria-labelledby="editTitle">
   <h2 id="editTitle">调整图片</h2>
-  <div class="bar edit-controls">
-    <label for="editFit">构图</label><select id="editFit"><option value="crop">拖框裁剪</option><option value="fit">完整保留（补白边）</option></select>
-    <button id="editMove" type="button" aria-pressed="true">拖裁剪框</button>
-    <button id="editPatch" type="button" aria-pressed="false">框选去黑边</button>
-    <button id="editBrush" type="button" aria-pressed="false">涂抹笔</button>
-    <label for="editColor">填色</label><input id="editColor" type="color" value="#ffffff">
-    <button id="editSample" type="button" aria-pressed="false">吸取底色</button>
+  <div class="edit-toolbar" role="group" aria-label="图片调整工具栏">
+    <div class="edit-main">
+      <div class="edit-toolset" role="group" aria-label="编辑工具">
+        <button id="editMove" type="button" aria-pressed="true">拖裁剪框</button>
+        <button id="editPatch" type="button" aria-pressed="false">框选去黑边</button>
+        <button id="editBrush" type="button" aria-pressed="false">涂抹笔</button>
+      </div>
+      <div class="edit-setting">
+        <label for="editFit">构图</label><select id="editFit"><option value="crop">拖框裁剪</option><option value="fit">完整保留（补白边）</option></select>
+      </div>
+    </div>
+    <div class="edit-settings">
+      <div class="edit-setting">
+        <label for="editColor">填色</label><input id="editColor" type="color" value="#ffffff">
+        <button id="editSample" type="button" aria-pressed="false">吸取底色</button>
+      </div>
+      <div id="brushControls" class="edit-setting" hidden>
+        <label for="editBrushSize">笔刷粗细</label>
+        <input id="editBrushSize" type="range" min="2" max="120" value="18">
+        <output id="brushSizeText" for="editBrushSize">18 px</output>
+      </div>
+    </div>
   </div>
-  <div id="brushControls" class="bar" hidden>
-    <label for="editBrushSize">笔刷粗细</label>
-    <input id="editBrushSize" type="range" min="2" max="120" value="18">
-    <output id="brushSizeText" for="editBrushSize">18 px</output>
-  </div>
+  <span id="brushCursor" aria-hidden="true" hidden></span>
   <p id="cropHelp" class="muted" aria-live="polite"></p>
   <div class="edit-panes">
     <div class="edit-pane"><strong>原图操作区</strong><canvas id="editCanvas" aria-label="原图编辑区"></canvas></div>
@@ -159,7 +184,7 @@ dialog::backdrop{background:#111827b8}
 </dialog>
 
 <script src="jszip.min.js"></script>
-<script src="app.js?v=local-image-edit-2"></script>
+<script src="app.js?v=local-image-edit-3"></script>
 </main>
 </body>
 </html>
