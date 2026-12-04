@@ -160,6 +160,7 @@ $("#viewer").onclick=event=>{if(event.target===$("#viewer"))$("#viewer").close()
 $("#viewer").onclose=()=>{viewerFile=null;$("#viewerImage").removeAttribute("src")};
 
 let brushHover=null,brushAnchor=null,brushSizing=false;
+let zoomFactor=1,toolBeforePan="move";
 let draft=null,editImage=null,drag=null,editTool="move",sampleReturn="patch",history=[];
 const clamp=(n,min,max)=>Math.max(min,Math.min(max,n));
 const copyEdit=e=>({position:e.position,fit:!!e.fit,patches:[...(e.patches||[])]});
@@ -199,6 +200,30 @@ function drawOutput(ctx,img,w,h,target,edit){
 function remember(){
   history.push(copyEdit(draft));if(history.length>80)history.shift();
 }
+function visibleStage(){
+  const stage=$("#editStage"),r=stage.getBoundingClientRect();
+  return {left:r.left+stage.clientLeft,top:r.top+stage.clientTop,width:stage.clientWidth,height:stage.clientHeight,
+    right:r.left+stage.clientLeft+stage.clientWidth,bottom:r.top+stage.clientTop+stage.clientHeight};
+}
+function layoutZoom(keepCenter){
+  if(!editImage||!cropTarget)return;
+  const stage=$("#editStage"),c=$("#editCanvas"),r=c.getBoundingClientRect(),v=visibleStage();
+  const cx=keepCenter&&r.width?clamp((v.left+v.width/2-r.left)/r.width,0,1):.5;
+  const cy=keepCenter&&r.height?clamp((v.top+v.height/2-r.top)/r.height,0,1):.5;
+  const {width,height}=cropTarget;
+  const maxW=Math.max(56,Math.floor(stage.getBoundingClientRect().width)-42);
+  const maxH=Math.max(56,Math.floor(innerHeight*(innerWidth<=650?.32:.49))-34);
+  const fit=Math.min(maxW/width,maxH/height,1);
+  const cssW=Math.max(1,Math.round(width*fit*zoomFactor)),cssH=Math.max(1,Math.round(height*fit*zoomFactor));
+  const ratio=Math.min(1,Math.min(2200,Math.max(1000,Math.ceil(Math.max(cssW,cssH)*(devicePixelRatio||1))))/Math.max(width,height));
+  c.width=Math.max(1,Math.round(width*ratio));c.height=Math.max(1,Math.round(height*ratio));
+  c.style.width=cssW+"px";c.style.height=cssH+"px";
+  stage.style.height=Math.round(height*fit)+27+"px";
+  const after=c.getBoundingClientRect(),view=visibleStage();
+  stage.scrollLeft+=after.left+cx*after.width-view.left-view.width/2;
+  stage.scrollTop+=after.top+cy*after.height-view.top-view.height/2;
+  brushHover=null;showEdit();
+}
 function showEdit(){
   if(!draft||!editImage)return;
   const c=$("#editCanvas"),a=c.getContext("2d"),w=c.width,h=c.height;
@@ -232,10 +257,12 @@ function showEdit(){
   $("#brushControls").hidden=editTool!=="brush";
   $("#brushSizeText").textContent=$("#editBrushSize").value+" px";
   $("#editSample").setAttribute("aria-pressed",String(editTool==="sample"));
-  c.style.cursor=editTool==="brush"?"none":editTool==="move"?"move":"crosshair";
+  c.style.cursor=editTool==="brush"?"none":editTool==="move"?"move":editTool==="pan"?"grab":"crosshair";
+  $("#editPan").disabled=zoomFactor===1;
+  $("#editPan").setAttribute("aria-pressed",String(editTool==="pan"));
   $("#editStage").dataset.tool=editTool;
   updateBrushCursor();
-  $("#cropHelp").textContent=editTool==="sample"?"点击原图上一块干净的背景来吸取底色。":
+  $("#cropHelp").textContent=editTool==="pan"?"按住拖动查看放大后的其他位置；平移不会编辑图片。":editTool==="sample"?"点击原图上一块干净的背景来吸取底色。":
     editTool==="patch"?"可以从原图外侧的浅蓝空白起拖，角落也能选到；只给图内区域填色。":
     editTool==="brush"?"在左侧原图按住拖动，用选定的底色涂抹；细一点可避开镜腿和文字。":
     draft.fit?"完整保留：不裁图，空余位置填白。":"在左侧原图上拖蓝框，或用滑块调整裁剪位置。";
@@ -252,10 +279,12 @@ function updateBrushCursor(){
   const diameter=Number($("#editBrushSize").value)*r.width/cropTarget.width;
   if(brushSizing){
     const anchor=brushAnchor||{x:.5,y:.5};
-    const insetX=Math.min(r.width/2,diameter/2+3),insetY=Math.min(r.height/2,diameter/2+3);
-    x=clamp(r.left+anchor.x*r.width,r.left+insetX,r.right-insetX);
-    y=clamp(r.top+anchor.y*r.height,r.top+insetY,r.bottom-insetY);
-  }else if(brushHover&&overImage(brushHover.x,brushHover.y,r)){
+    const v=visibleStage(),left=Math.max(r.left,v.left),right=Math.min(r.right,v.right),top=Math.max(r.top,v.top),bottom=Math.min(r.bottom,v.bottom);
+    if(right<=left||bottom<=top){ring.hidden=true;return}
+    const insetX=Math.min((right-left)/2,diameter/2+3),insetY=Math.min((bottom-top)/2,diameter/2+3);
+    x=clamp(r.left+anchor.x*r.width,left+insetX,right-insetX);
+    y=clamp(r.top+anchor.y*r.height,top+insetY,bottom-insetY);
+  }else if(brushHover&&overImage(brushHover.x,brushHover.y,r)&&overImage(brushHover.x,brushHover.y,visibleStage())){
     ({x,y}=brushHover);
   }else{ring.hidden=true;return}
   ring.style.width=ring.style.height=diameter+"px";
@@ -275,7 +304,9 @@ function followBrush(ev){
 }
 function point(ev){
   const r=$("#editCanvas").getBoundingClientRect();
-  return {x:clamp((ev.clientX-r.left)/r.width,0,1),y:clamp((ev.clientY-r.top)/r.height,0,1)};
+  const v=visibleStage();
+  const x=clamp(ev.clientX,v.left,v.right),y=clamp(ev.clientY,v.top,v.bottom);
+  return {x:clamp((x-r.left)/r.width,0,1),y:clamp((y-r.top)/r.height,0,1)};
 }
 function rectangle(a,b){return {x:Math.min(a.x,b.x),y:Math.min(a.y,b.y),w:Math.abs(a.x-b.x),h:Math.abs(a.y-b.y)}}
 function movePoint(p){
@@ -285,7 +316,8 @@ function movePoint(p){
 }
 async function openCropDialog(file){
   if(busy)return;
-  cropTarget=file;draft=copyEdit(file);history=[];drag=null;editTool="move";editImage=null;brushAnchor=null;brushSizing=false;
+  cropTarget=file;draft=copyEdit(file);history=[];drag=null;editTool="move";editImage=null;brushAnchor=null;brushSizing=false;zoomFactor=1;toolBeforePan="move";
+  $("#editZoom").value="1";$("#editPan").disabled=true;
   $("#editTitle").textContent="调整图片 · "+file.name;
   $("#editColor").value="#ffffff";$("#editBrushSize").value="18";$("#cropHelp").textContent="正在读取图片…";$("#cropDone").disabled=true;
   $("#editCanvas").hidden=true;$("#editOutput").hidden=true;$("#cropDialog").showModal();
@@ -293,10 +325,8 @@ async function openCropDialog(file){
   try{await image.decode()}catch{if(cropTarget===file)$("#cropHelp").textContent="原图无法预览，请关闭后重试。";return}
   if(cropTarget!==file||!$("#cropDialog").open)return;
   editImage=image;
-  const ratio=Math.min(1,1000/Math.max(file.width,file.height));
   const c=$("#editCanvas");
-  c.width=Math.max(1,Math.round(file.width*ratio));c.height=Math.max(1,Math.round(file.height*ratio));
-  c.hidden=false;$("#editOutput").hidden=false;$("#cropDone").disabled=false;showEdit();
+  c.hidden=false;$("#editOutput").hidden=false;$("#cropDone").disabled=false;layoutZoom(false);
 }
 $("#editMove").onclick=()=>{editTool="move";showEdit()};
 $("#editPatch").onclick=()=>{editTool="patch";showEdit()};
@@ -308,7 +338,20 @@ brushSize.onpointerdown=showSizePreview;
 brushSize.oninput=()=>{brushSizing=true;showEdit()};
 brushSize.onblur=()=>{brushSizing=false;updateBrushCursor()};
 $("#cropDialog").onscroll=updateBrushCursor;
-window.addEventListener("resize",updateBrushCursor);
+window.addEventListener("resize",()=>{if(editImage&&!drag)layoutZoom(true);else updateBrushCursor()});
+$("#editStage").onscroll=updateBrushCursor;
+$("#editZoom").onchange=()=>{
+  if(!editImage||drag)return;
+  zoomFactor=Number($("#editZoom").value);
+  if(zoomFactor===1&&editTool==="pan")editTool=toolBeforePan;
+  layoutZoom(true);
+};
+$("#editPan").onclick=()=>{
+  if(!editImage||zoomFactor===1||drag)return;
+  if(editTool==="pan")editTool=toolBeforePan;
+  else{toolBeforePan=editTool==="sample"?sampleReturn:editTool;editTool="pan"}
+  showEdit();
+};
 $("#editSample").onclick=()=>{if(editTool!=="sample")sampleReturn=editTool==="brush"?"brush":"patch";editTool="sample";showEdit()};
 $("#editFit").onchange=()=>{if(!editImage)return;remember();draft.fit=$("#editFit").value==="fit";showEdit()};
 $("#editUndo").onclick=()=>{if(history.length){draft=history.pop();showEdit()}};
@@ -323,6 +366,10 @@ editCanvas.onpointerenter=ev=>{brushSizing=false;followBrush(ev)};
 editCanvas.onpointerleave=()=>{brushHover=null;updateBrushCursor()};
 editStage.onpointerdown=ev=>{
   if(!editImage||!ev.isPrimary||ev.button!==0)return;
+  if(editTool==="pan"){
+    drag={pan:true,id:ev.pointerId,x:ev.clientX,y:ev.clientY,left:editStage.scrollLeft,top:editStage.scrollTop};
+    editStage.setPointerCapture(ev.pointerId);return;
+  }
   if(editTool!=="patch"&&!overImage(ev.clientX,ev.clientY,editCanvas.getBoundingClientRect()))return;
   if(editTool==="brush"){brushSizing=false;followBrush(ev)}
   const p=point(ev);
@@ -345,6 +392,9 @@ editStage.onpointerdown=ev=>{
 editStage.onpointermove=ev=>{
   followBrush(ev);
   if(!drag||ev.pointerId!==drag.id)return;
+  if(drag.pan){
+    editStage.scrollLeft=drag.left+drag.x-ev.clientX;editStage.scrollTop=drag.top+drag.y-ev.clientY;return;
+  }
   drag.now=point(ev);
   if(drag.stroke){
     const points=drag.stroke.points,last=points.at(-1),gap=Math.hypot((drag.now.x-last.x)*editCanvas.width,(drag.now.y-last.y)*editCanvas.height);
@@ -354,6 +404,7 @@ editStage.onpointermove=ev=>{
 };
 editStage.onpointerup=ev=>{
   if(!drag||ev.pointerId!==drag.id)return;
+  if(drag.pan){drag=null;return}
   const p=point(ev);
   if(drag.stroke){
     const points=drag.stroke.points,last=points.at(-1);
@@ -369,7 +420,7 @@ editStage.onpointerup=ev=>{
   }
   drag=null;showEdit();
 };
-editStage.onpointercancel=()=>{if(drag){draft=drag.old;drag=null;showEdit()}};
+editStage.onpointercancel=()=>{if(drag){if(!drag.pan)draft=drag.old;drag=null;showEdit()}};
 $("#editCancel").onclick=()=>$("#cropDialog").close();
 $("#cropDialog").onclose=()=>{cropTarget=null;draft=null;editImage=null;drag=null;brushHover=null;brushAnchor=null;brushSizing=false;updateBrushCursor()};
 $("#cropDone").onclick=async()=>{

@@ -57,7 +57,7 @@ dialog::backdrop{background:#111827b8}
 .crop-dialog .buttons{justify-content:flex-end;margin-top:16px}
 @media(max-width:600px){main{padding:24px 14px}.panel{padding:16px}.bar .spacer{display:none}.grid{grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}}
 [hidden]{display:none!important}
-.edit-dialog{width:min(940px,95vw);max-width:none;max-height:92dvh}
+dialog.crop-dialog.edit-dialog{width:min(880px,95vw);max-width:none;max-height:92dvh}
 .edit-dialog h2{overflow-wrap:anywhere}
 .edit-controls{margin:.6rem 0;flex-wrap:wrap;gap:8px}
 .edit-controls button[aria-pressed=true]{background:#285cdd;color:#fff}
@@ -88,6 +88,15 @@ dialog::backdrop{background:#111827b8}
 #editStage{padding:12px;border:1px dashed transparent;border-radius:7px}
 #editStage[data-tool=patch]{touch-action:none;cursor:crosshair;border-color:#a6b7d3;background:#eaf0fa}
 #brushCursor[data-sizing=true]{box-shadow:0 0 0 1px #fff,0 0 0 2px #285cdd}
+.zoom-controls{display:flex;justify-content:center;align-items:center;gap:5px;margin:0 0 5px;font-size:13px;flex-wrap:wrap}
+.zoom-controls select,.zoom-controls button{padding:4px 7px;border-radius:6px;font-size:13px}
+.zoom-controls select{border:1px solid #cdd8eb;background:#fff}
+.zoom-controls button[aria-pressed=true]{background:#285cdd;color:#fff}
+#editStage{overflow:auto;overscroll-behavior:contain}
+#editStage[data-tool=pan]{cursor:grab;touch-action:none}
+#editStage[data-tool=pan]:active,#editStage[data-tool=pan]:active #editCanvas{cursor:grabbing!important}
+#editSurface{display:flex;width:max-content;min-width:100%;justify-content:center}
+#editCanvas{flex:none;margin:0;max-width:none;max-height:none}
 </style>
 </head>
 <body>
@@ -175,7 +184,15 @@ dialog::backdrop{background:#111827b8}
   <span id="brushCursor" aria-hidden="true" hidden></span>
   <p id="cropHelp" class="muted" aria-live="polite"></p>
   <div class="edit-panes">
-    <div class="edit-pane"><strong>原图操作区</strong><div id="editStage"><canvas id="editCanvas" aria-label="原图编辑区"></canvas></div></div>
+    <div class="edit-pane">
+      <strong>原图操作区</strong>
+      <div class="zoom-controls" role="group" aria-label="操作区视图">
+        <label for="editZoom">缩放</label>
+        <select id="editZoom"><option value="1">适合窗口</option><option value="2">2×</option><option value="3">3×</option></select>
+        <button id="editPan" type="button" aria-pressed="false" disabled>平移</button>
+      </div>
+      <div id="editStage"><div id="editSurface"><canvas id="editCanvas" aria-label="原图编辑区"></canvas></div></div>
+    </div>
     <div class="edit-pane"><strong>1:1 导出预览</strong><canvas id="editOutput" width="360" height="360" aria-label="方图预览"></canvas></div>
   </div>
   <div id="moveControls"><label for="cropPosition">裁剪位置</label><input id="cropPosition" type="range" min="0" max="100" step="1" value="50"><button id="editCenter">回到居中</button></div>
@@ -187,7 +204,7 @@ dialog::backdrop{background:#111827b8}
 </dialog>
 
 <script src="jszip.min.js"></script>
-<script src="app.js?v=local-image-edit-4"></script>
+<script src="app.js?v=local-image-edit-5"></script>
 </main>
 </body>
 </html>
