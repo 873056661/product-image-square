@@ -48,6 +48,8 @@ async function add(blob,name){
     width,
     height,
     position:50,
+    fit:false,
+    patches:[],
     result:null,
     error:null,
     resultUrl:null,
@@ -97,6 +99,7 @@ function render(){
     image.src=file.resultUrl&&!file.showOriginal?file.resultUrl:file.url;
     image.alt=file.name+(file.showOriginal?" 原图":" 裁剪预览");
     image.style.objectPosition=cropObjectPosition(file);
+    if(file.fit&&!file.resultUrl){image.style.objectFit="contain";image.style.background="#fff"}
     const trigger=document.createElement("button");trigger.className="preview-trigger";
     trigger.setAttribute("aria-label","放大查看 "+file.name);trigger.onclick=()=>openViewer(file);trigger.append(image);
     const name=document.createElement("div");name.className="name";name.title=file.name;name.textContent=file.name;
@@ -105,13 +108,9 @@ function render(){
       ?"1:1 · "+file.result.width+" × "+file.result.height+" JPG"
       :file.width+" × "+file.height+" → "+plannedSide(file,plan)+" × "+plannedSide(file,plan);
     const actions=document.createElement("div");actions.className="item-actions";
-    if(file.width!==file.height){
-      const adjust=document.createElement("button");adjust.textContent="调整位置";
-      adjust.setAttribute("aria-label","调整 "+file.name+" 的裁剪位置");adjust.disabled=busy;
-      adjust.onclick=()=>openCropDialog(file);actions.append(adjust);
-    }else{
-      const exact=document.createElement("span");exact.className="muted";exact.textContent="已是正方形";actions.append(exact);
-    }
+    const adjust=document.createElement("button");adjust.textContent="调整";
+    adjust.setAttribute("aria-label","调整 "+file.name);adjust.disabled=busy;
+    adjust.onclick=()=>openCropDialog(file);actions.append(adjust);
     const remove=document.createElement("button");remove.className="remove";remove.textContent="移除";
     remove.setAttribute("aria-label","移除 "+file.name);remove.disabled=busy;
     remove.onclick=()=>{const index=files.indexOf(file);if(index>=0)files.splice(index,1);dispose(file);render();status("")};
@@ -126,7 +125,7 @@ async function isJpeg(blob){
   return head[0]===255&&head[1]===216&&head[2]===255;
 }
 async function processOne(file,target){
-  if(target===file.width&&target===file.height&&await isJpeg(file.blob)){
+  if(target===file.width&&target===file.height&&!file.patches.length&&await isJpeg(file.blob)){
     return {blob:file.blob,width:target,height:target};
   }
   const bitmap=await createImageBitmap(file.blob);
@@ -137,11 +136,8 @@ async function processOne(file,target){
     if(target>side)throw Error("目标尺寸不可大于可裁方尺寸");
     const canvas=document.createElement("canvas");canvas.width=canvas.height=target;
     const ctx=canvas.getContext("2d");
-    ctx.fillStyle="#fff";ctx.fillRect(0,0,target,target);
     ctx.imageSmoothingQuality="high";
-    const offsetX=Math.round((width-side)*file.position/100);
-    const offsetY=Math.round((height-side)*file.position/100);
-    ctx.drawImage(bitmap,offsetX,offsetY,side,side,0,0,target,target);
+    drawOutput(ctx,bitmap,width,height,target,file);
     return {blob:await canvasBlob(canvas),width:target,height:target};
   }finally{bitmap.close()}
 }
@@ -163,31 +159,153 @@ $("#viewerClose").onclick=()=>$("#viewer").close();
 $("#viewer").onclick=event=>{if(event.target===$("#viewer"))$("#viewer").close()};
 $("#viewer").onclose=()=>{viewerFile=null;$("#viewerImage").removeAttribute("src")};
 
-function updateCropPreview(){
-  if(!cropTarget)return;
-  const horizontal=cropTarget.width>cropTarget.height;
-  $("#cropHelp").textContent=horizontal?"左右拖动滑块选择保留区域":"上下拖动滑块选择保留区域";
-  $("#cropStart").textContent=horizontal?"最左":"最上";
-  $("#cropStart").setAttribute("aria-label",horizontal?"移至最左侧":"移至最上方");
-  $("#cropEnd").textContent=horizontal?"最右":"最下";
-  $("#cropEnd").setAttribute("aria-label",horizontal?"移至最右侧":"移至最下方");
-  $("#cropPosition").value=String(cropTarget.position);
-  $("#cropPreview").src=cropTarget.url;
-  $("#cropPreview").style.objectPosition=cropObjectPosition(cropTarget);
+let draft=null,editImage=null,drag=null,editTool="move",history=[];
+const clamp=(n,min,max)=>Math.max(min,Math.min(max,n));
+const copyEdit=e=>({position:e.position,fit:!!e.fit,patches:[...(e.patches||[])]});
+function offsetFor(w,h,p){const side=Math.min(w,h);return {side,x:Math.round((w-side)*p/100),y:Math.round((h-side)*p/100)}}
+function fillPatches(ctx,patches,w,h,x=0,y=0){
+  for(const p of patches){ctx.fillStyle=p.color;ctx.fillRect(x+p.x*w,y+p.y*h,p.w*w,p.h*h)}
 }
-function openCropDialog(file){
-  cropTarget=file;updateCropPreview();$("#cropDialog").showModal();
+function outputLayout(w,h,target,edit){
+  if(edit.fit){
+    const ratio=target/Math.max(w,h);
+    return {sx:0,sy:0,sw:w,sh:h,x:(target-w*ratio)/2,y:(target-h*ratio)/2,w:w*ratio,h:h*ratio};
+  }
+  const {side,x,y}=offsetFor(w,h,edit.position);
+  return {sx:x,sy:y,sw:side,sh:side,x:0,y:0,w:target,h:target};
 }
-$("#cropPosition").oninput=()=>{
-  if(!cropTarget)return;
-  cropTarget.position=Number($("#cropPosition").value);
-  clearResult(cropTarget);updateCropPreview();render();
-  status("裁剪位置已调整，点击开始 1:1 裁剪。");
+function drawOutput(ctx,img,w,h,target,edit){
+  ctx.fillStyle="#fff";ctx.fillRect(0,0,target,target);
+  const l=outputLayout(w,h,target,edit);
+  ctx.drawImage(img,l.sx,l.sy,l.sw,l.sh,l.x,l.y,l.w,l.h);
+  const ratio=l.w/l.sw;
+  fillPatches(ctx,edit.patches||[],w*ratio,h*ratio,l.x-l.sx*ratio,l.y-l.sy*ratio);
+}
+function remember(){
+  history.push(copyEdit(draft));if(history.length>80)history.shift();
+}
+function showEdit(){
+  if(!draft||!editImage)return;
+  const c=$("#editCanvas"),a=c.getContext("2d"),w=c.width,h=c.height;
+  a.fillStyle="#fff";a.fillRect(0,0,w,h);
+  a.drawImage(editImage,0,0,w,h);fillPatches(a,draft.patches,w,h);
+  if(!draft.fit&&cropTarget.width!==cropTarget.height){
+    const o=offsetFor(cropTarget.width,cropTarget.height,draft.position);
+    const x=o.x/cropTarget.width*w,y=o.y/cropTarget.height*h,sw=o.side/cropTarget.width*w,sh=o.side/cropTarget.height*h;
+    if(editTool==="move"){
+      a.fillStyle="rgba(0,0,0,.43)";
+      a.fillRect(0,0,x,h);a.fillRect(x+sw,0,w-x-sw,h);a.fillRect(x,0,sw,y);a.fillRect(x,y+sh,sw,h-y-sh);
+    }
+    a.strokeStyle="#2862ec";a.lineWidth=Math.max(1.4,Math.max(w,h)/350);a.setLineDash([8,5]);a.strokeRect(x,y,sw,sh);a.setLineDash([]);
+  }
+  if(drag&&editTool==="patch"){
+    const p=rectangle(drag.start,drag.now);
+    a.strokeStyle="#f97316";a.lineWidth=Math.max(1.8,Math.max(w,h)/350);a.setLineDash([6,4]);a.strokeRect(p.x*w,p.y*h,p.w*w,p.h*h);a.setLineDash([]);
+  }
+  const c2=$("#editOutput"),b=c2.getContext("2d");
+  b.imageSmoothingQuality="high";
+  drawOutput(b,editImage,cropTarget.width,cropTarget.height,c2.width,draft);
+  $("#cropPosition").value=String(draft.position);
+  $("#moveControls").hidden=draft.fit||cropTarget.width===cropTarget.height;
+  $("#editFit").value=draft.fit?"fit":"crop";
+  $("#editUndo").disabled=!history.length;
+  $("#editPatchCount").textContent="已填色 "+draft.patches.length+" 处";
+  $("#editMove").setAttribute("aria-pressed",String(editTool==="move"));
+  $("#editPatch").setAttribute("aria-pressed",String(editTool==="patch"));
+  $("#editSample").setAttribute("aria-pressed",String(editTool==="sample"));
+  c.style.cursor=editTool==="move"?"move":"crosshair";
+  $("#cropHelp").textContent=editTool==="sample"?"点击原图上一块干净的背景来吸取底色。":
+    editTool==="patch"?"在左侧原图上贴着黑条框选，松手预览。一次只框一条。":
+    draft.fit?"完整保留：不裁图，空余位置填白。":"在左侧原图上拖蓝框，或用滑块调整裁剪位置。";
+}
+function point(ev){
+  const r=$("#editCanvas").getBoundingClientRect();
+  return {x:clamp((ev.clientX-r.left)/r.width,0,1),y:clamp((ev.clientY-r.top)/r.height,0,1)};
+}
+function rectangle(a,b){return {x:Math.min(a.x,b.x),y:Math.min(a.y,b.y),w:Math.abs(a.x-b.x),h:Math.abs(a.y-b.y)}}
+function movePoint(p){
+  const {width:w,height:h}=cropTarget,side=Math.min(w,h),wide=w>h;
+  const travel=(wide?w-side:h-side);
+  if(travel>0)draft.position=clamp(drag.old.position+((wide?p.x-drag.start.x:p.y-drag.start.y)*(wide?w:h)/travel)*100,0,100);
+}
+async function openCropDialog(file){
+  if(busy)return;
+  cropTarget=file;draft=copyEdit(file);history=[];drag=null;editTool="move";editImage=null;
+  $("#editTitle").textContent="调整图片 · "+file.name;
+  $("#editColor").value="#ffffff";$("#cropHelp").textContent="正在读取图片…";$("#cropDone").disabled=true;
+  $("#editCanvas").hidden=true;$("#editOutput").hidden=true;$("#cropDialog").showModal();
+  const image=new Image();image.src=file.url;
+  try{await image.decode()}catch{if(cropTarget===file)$("#cropHelp").textContent="原图无法预览，请关闭后重试。";return}
+  if(cropTarget!==file||!$("#cropDialog").open)return;
+  editImage=image;
+  const ratio=Math.min(1,1000/Math.max(file.width,file.height));
+  const c=$("#editCanvas");
+  c.width=Math.max(1,Math.round(file.width*ratio));c.height=Math.max(1,Math.round(file.height*ratio));
+  c.hidden=false;$("#editOutput").hidden=false;$("#cropDone").disabled=false;showEdit();
+}
+$("#editMove").onclick=()=>{editTool="move";showEdit()};
+$("#editPatch").onclick=()=>{editTool="patch";showEdit()};
+$("#editSample").onclick=()=>{editTool="sample";showEdit()};
+$("#editFit").onchange=()=>{if(!editImage)return;remember();draft.fit=$("#editFit").value==="fit";showEdit()};
+$("#editUndo").onclick=()=>{if(history.length){draft=history.pop();showEdit()}};
+$("#editReset").onclick=()=>{if(!editImage)return;remember();draft={position:50,fit:false,patches:[]};showEdit()};
+$("#editCenter").onclick=()=>{if(!editImage)return;remember();draft.position=50;showEdit()};
+$("#cropPosition").oninput=()=>{if(!editImage)return;draft.position=Number($("#cropPosition").value);showEdit()};
+$("#cropPosition").onpointerdown=()=>{if(editImage)remember()};
+$("#cropPosition").onkeydown=ev=>{if(editImage&&["ArrowLeft","ArrowRight","ArrowUp","ArrowDown","Home","End","PageUp","PageDown"].includes(ev.key))remember()};
+const editCanvas=$("#editCanvas");
+editCanvas.onpointerdown=ev=>{
+  if(!editImage||!ev.isPrimary||ev.button!==0)return;
+  const p=point(ev);
+  if(editTool==="sample"){
+    const cell=document.createElement("canvas");cell.width=cell.height=1;
+    const ctx=cell.getContext("2d");ctx.fillStyle="#fff";ctx.fillRect(0,0,1,1);
+    ctx.drawImage(editImage,Math.min(cropTarget.width-1,Math.floor(p.x*cropTarget.width)),
+      Math.min(cropTarget.height-1,Math.floor(p.y*cropTarget.height)),1,1,0,0,1,1);
+    const rgb=ctx.getImageData(0,0,1,1).data;
+    $("#editColor").value="#"+Array.from(rgb.slice(0,3),v=>v.toString(16).padStart(2,"0")).join("");
+    editTool="patch";showEdit();return;
+  }
+  if(editTool==="move"&&(draft.fit||cropTarget.width===cropTarget.height))return;
+  drag={id:ev.pointerId,start:p,now:p,old:copyEdit(draft)};editCanvas.setPointerCapture(ev.pointerId);
 };
-$("#cropStart").onclick=()=>{$("#cropPosition").value="0";$("#cropPosition").dispatchEvent(new Event("input"))};
-$("#cropEnd").onclick=()=>{$("#cropPosition").value="100";$("#cropPosition").dispatchEvent(new Event("input"))};
-$("#cropCenter").onclick=()=>{$("#cropPosition").value="50";$("#cropPosition").dispatchEvent(new Event("input"))};
-$("#cropDone").onclick=()=>$("#cropDialog").close();
+editCanvas.onpointermove=ev=>{
+  if(!drag||ev.pointerId!==drag.id)return;
+  drag.now=point(ev);if(editTool==="move")movePoint(drag.now);showEdit();
+};
+editCanvas.onpointerup=ev=>{
+  if(!drag||ev.pointerId!==drag.id)return;
+  const p=point(ev);
+  if(editTool==="patch"){
+    const rect=rectangle(drag.start,p);
+    if(rect.w*editCanvas.width>=2&&rect.h*editCanvas.height>=2&&draft.patches.length<80){
+      remember();draft.patches.push({...rect,color:$("#editColor").value});
+    }
+  }else if(editTool==="move"){
+    movePoint(p);if(drag.old.position!==draft.position)history.push(drag.old);
+  }
+  drag=null;showEdit();
+};
+editCanvas.onpointercancel=()=>{if(drag){draft=drag.old;drag=null;showEdit()}};
+$("#editCancel").onclick=()=>$("#cropDialog").close();
+$("#cropDialog").onclose=()=>{cropTarget=null;draft=null;editImage=null;drag=null};
+$("#cropDone").onclick=async()=>{
+  if(!cropTarget||!editImage)return;
+  const file=cropTarget,next=copyEdit(draft);
+  const changed=JSON.stringify(copyEdit(file))!==JSON.stringify(next);
+  const rerender=!!file.result;
+  $("#cropDialog").close();
+  if(!changed)return;
+  Object.assign(file,next);clearResult(file);
+  if(!rerender){render();status("已应用到 "+file.name+"，点击开始 1:1 裁剪后导出。");return}
+  busy=true;render();
+  try{
+    file.result=await processOne(file,plannedSide(file,currentPlan()));
+    file.resultUrl=URL.createObjectURL(file.result.blob);
+    status("已重新处理 "+file.name+"，其他图片未重做。");
+  }catch(error){file.error=error.message;status(file.name+"："+error.message)}
+  finally{busy=false;render()}
+};
 
 $("#sizeMode").onchange=()=>{if(!busy){render();status("")}};
 $("#choose").onclick=()=>$("#files").click();

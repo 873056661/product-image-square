@@ -56,6 +56,21 @@ dialog::backdrop{background:#111827b8}
 .crop-controls button{padding:7px 10px;font-size:14px}
 .crop-dialog .buttons{justify-content:flex-end;margin-top:16px}
 @media(max-width:600px){main{padding:24px 14px}.panel{padding:16px}.bar .spacer{display:none}.grid{grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}}
+[hidden]{display:none!important}
+.edit-dialog{width:min(940px,95vw);max-width:none;max-height:92dvh}
+.edit-dialog h2{overflow-wrap:anywhere}
+.edit-controls{margin:.6rem 0;flex-wrap:wrap;gap:8px}
+.edit-controls button[aria-pressed=true]{background:#285cdd;color:#fff}
+.edit-controls select{padding:7px;border:1px solid #cdd8eb;border-radius:7px;background:#fff}
+.edit-controls input[type=color]{width:35px;height:34px}
+.edit-panes{display:grid;grid-template-columns:1.25fr 1fr;gap:12px}
+.edit-pane{min-width:0;min-height:0;text-align:center;background:#f5f7fb;border:1px solid #dbe4f1;border-radius:10px;padding:8px}
+.edit-pane strong{display:block;margin-bottom:6px;font-size:14px}
+.edit-pane canvas{display:block;max-width:100%;width:auto;height:auto;max-height:49dvh;margin:auto}
+#editCanvas{touch-action:none}
+#moveControls{margin:10px 0}
+#cropPosition{vertical-align:middle;max-width:35vw}
+@media(max-width:650px){.edit-panes{grid-template-columns:1fr 1fr;gap:6px}.edit-pane{padding:4px}.edit-pane canvas{max-height:32dvh}}
 </style>
 </head>
 <body>
@@ -92,7 +107,7 @@ dialog::backdrop{background:#111827b8}
     </select>
   </div>
   <p id="sizeSummary" class="info" aria-live="polite"></p>
-  <p class="info">默认从中间裁剪；单张偏位商品可点“调整位置”。点缩略图可放大对照。</p>
+  <p class="info">默认从中间裁剪；单张可点“调整”拖裁剪框、框选填色或完整保留。点缩略图可放大对照。</p>
   <div id="status" role="status" aria-live="polite"></div>
   <div id="downloadHint" class="muted" aria-live="polite"></div>
 </section>
@@ -115,23 +130,30 @@ dialog::backdrop{background:#111827b8}
   <div class="viewer-note">按 Esc 或点击关闭返回。</div>
 </dialog>
 
-<dialog id="cropDialog" class="crop-dialog" aria-label="调整裁剪位置">
-  <h2>调整裁剪位置</h2>
-  <p id="cropHelp">拖动滑块预览裁剪区域</p>
-  <div class="crop-preview"><img id="cropPreview" alt="1:1 裁剪预览"></div>
-  <div class="crop-controls">
-    <button id="cropStart" aria-label="移至最前">前</button>
-    <input id="cropPosition" type="range" min="0" max="100" step="1" value="50" aria-label="裁剪位置">
-    <button id="cropEnd" aria-label="移至最后">后</button>
+<dialog id="cropDialog" class="crop-dialog edit-dialog" aria-labelledby="editTitle">
+  <h2 id="editTitle">调整图片</h2>
+  <div class="bar edit-controls">
+    <label for="editFit">构图</label><select id="editFit"><option value="crop">拖框裁剪</option><option value="fit">完整保留（补白边）</option></select>
+    <button id="editMove" type="button" aria-pressed="true">拖裁剪框</button>
+    <button id="editPatch" type="button" aria-pressed="false">框选去黑边</button>
+    <label for="editColor">填色</label><input id="editColor" type="color" value="#ffffff">
+    <button id="editSample" type="button" aria-pressed="false">吸取底色</button>
   </div>
-  <div class="buttons">
-    <button id="cropCenter">居中</button>
-    <button id="cropDone" class="primary">完成</button>
+  <p id="cropHelp" class="muted" aria-live="polite"></p>
+  <div class="edit-panes">
+    <div class="edit-pane"><strong>原图操作区</strong><canvas id="editCanvas" aria-label="原图编辑区"></canvas></div>
+    <div class="edit-pane"><strong>1:1 导出预览</strong><canvas id="editOutput" width="360" height="360" aria-label="方图预览"></canvas></div>
+  </div>
+  <div id="moveControls"><label for="cropPosition">裁剪位置</label><input id="cropPosition" type="range" min="0" max="100" step="1" value="50"><button id="editCenter">回到居中</button></div>
+  <div class="bar edit-controls">
+    <button id="editUndo">撤销</button><button id="editReset">恢复初始设置</button>
+    <span id="editPatchCount" class="muted"></span><span class="spacer"></span>
+    <button id="editCancel">取消</button><button id="cropDone" class="primary">应用</button>
   </div>
 </dialog>
 
 <script src="jszip.min.js"></script>
-<script src="app.js?v=batch-minimum"></script>
+<script src="app.js?v=local-image-edit-1"></script>
 </main>
 </body>
 </html>
