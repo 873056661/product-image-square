@@ -98,6 +98,9 @@ dialog.crop-dialog.edit-dialog{width:min(880px,95vw);max-width:none;max-height:9
 #editSurface{display:flex;width:max-content;min-width:100%;justify-content:center}
 #editCanvas{flex:none;margin:0;max-width:none;max-height:none}
 #editStage.middle-panning,#editStage.middle-panning #editCanvas{cursor:grabbing!important}
+.custom-size{display:flex;align-items:center;gap:7px}
+.custom-size input{width:7ch;padding:8px;border:1px solid #cdd8eb;border-radius:8px}
+#sizeSummary.size-warning{color:#9a3412}
 </style>
 </head>
 <body>
@@ -132,7 +135,13 @@ dialog.crop-dialog.edit-dialog{width:min(880px,95vw);max-width:none;max-height:9
     <select id="sizeMode">
       <option value="minimum" selected>统一到本批最小尺寸（默认）</option>
       <option value="original">保留各自原尺寸</option>
+      <option value="custom">指定边长</option>
     </select>
+    <div id="customSizeControls" class="custom-size" hidden>
+      <label for="customSize">边长</label>
+      <input id="customSize" type="number" min="1" max="7745" step="1" inputmode="numeric" value="900" aria-describedby="sizeSummary">
+      <span class="muted">px</span>
+    </div>
   </div>
   <p id="sizeSummary" class="info" aria-live="polite"></p>
   <p class="info">默认从中间裁剪；单张可点“调整”拖裁剪框、框选填色或完整保留。点缩略图可放大对照。</p>
@@ -206,7 +215,7 @@ dialog.crop-dialog.edit-dialog{width:min(880px,95vw);max-width:none;max-height:9
 </dialog>
 
 <script src="jszip.min.js"></script>
-<script src="app.js?v=local-image-edit-6"></script>
+<script src="app.js?v=local-image-edit-7"></script>
 </main>
 </body>
 </html>

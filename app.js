@@ -7,36 +7,55 @@ let cropTarget=null;
 
 function status(message){$("#status").textContent=message}
 function cropSide(file){return Math.min(file.width,file.height)}
-function batchPlan(list,mode){
+function batchPlan(list,mode,value){
   let smallest=null;
-  if(mode==="minimum"){
+  if(mode!=="original"){
     for(const file of list)if(!smallest||cropSide(file)<cropSide(smallest))smallest=file;
   }
-  return {smallest,side:smallest?cropSide(smallest):null};
+  if(mode==="custom"){
+    const target=Number(value);
+    if(!/^\d+$/.test(value)||!Number.isSafeInteger(target)||target<1||target>7745){
+      return {mode,smallest,side:null,problem:"请输入 1 至 7745 像素之间的整数。"};
+    }
+    const small=list.filter(file=>cropSide(file)<target);
+    return {mode,smallest,side:target,problem:small.length
+      ?"有 "+small.length+" 张小于指定尺寸，未放大。可改为 "+cropSide(smallest)+" 或移除小图。"
+      :""};
+  }
+  return {mode,smallest,side:smallest?cropSide(smallest):null,problem:""};
 }
 function plannedSide(file,plan){return plan.side??cropSide(file)}
-function currentPlan(){return batchPlan(files,$("#sizeMode").value)}
+function currentPlan(){return batchPlan(files,$("#sizeMode").value,$("#customSize").value)}
+function resultMatches(file,plan){return !plan.problem&&!!file.result&&file.result.width===plannedSide(file,plan)}
 function reconcileResults(plan){
-  for(const file of files)if(file.result&&file.result.width!==plannedSide(file,plan))clearResult(file);
+  if(plan.problem)return;
+  for(const file of files)if(file.result&&!resultMatches(file,plan))clearResult(file);
 }
 function updateControls(plan=currentPlan()){
   $("#sizeMode").disabled=busy;
+  $("#customSizeControls").hidden=plan.mode!=="custom";
+  $("#customSize").disabled=busy;
   const label=$("#sizeSummary");
-  label.textContent=!files.length?"添加图片后显示本批输出尺寸。":plan.smallest
+  const eligible=files.filter(f=>cropSide(f)>plan.side).length;
+  label.classList.toggle("size-warning",!!plan.problem);
+  label.textContent=plan.mode==="custom"
+    ?(plan.side?"指定输出 "+plan.side+" × "+plan.side+" · ":"")+(plan.problem||
+      (files.length?eligible+" 张缩小，不放大。":"添加图片后按此尺寸导出。"))
+    :!files.length?"添加图片后显示本批输出尺寸。":plan.smallest
     ?"本批统一为 "+plan.side+" × "+plan.side+" · 最小图："+plan.smallest.name+
-      " · "+files.filter(f=>cropSide(f)>plan.side).length+" 张缩小，不放大。"
+      " · "+eligible+" 张缩小，不放大。"
     :"每张保留各自可裁成的最大正方形尺寸，不放大。";
-  const ready=files.filter(file=>file.result).length;
-  const waiting=files.filter(file=>!file.result).length;
+  const ready=files.filter(file=>resultMatches(file,plan)).length;
+  const waiting=files.length-ready;
   $("#choose").disabled=busy;
   $("#folderBtn").disabled=busy;
-  $("#process").disabled=busy||!waiting;
+  $("#process").disabled=busy||!waiting||!!plan.problem;
   $("#resetBatch").disabled=busy||!files.some(f=>f.result||f.error||f.position!==50||f.fit||f.patches.length);
   $("#download").disabled=busy||!ready;
   $("#download").textContent=ready?"下载结果 ZIP（"+ready+" 张）":"下载结果 ZIP";
   $("#clear").disabled=busy||!files.length;
   $("#count").textContent=files.length?"已添加 "+files.length+" 张 · 已裁剪 "+ready+" 张":"还没有添加图片";
-  $("#downloadHint").textContent=busy?"正在处理，请稍候":!files.length?"添加图片并裁剪后即可下载":waiting?(ready?"可下载已完成的 "+ready+" 张；另有 "+waiting+" 张待处理或失败":"还有 "+waiting+" 张图片待裁剪"):"";
+  $("#downloadHint").textContent=busy?"正在处理，请稍候":plan.problem?"调整尺寸或移除过小图片后即可处理。":!files.length?"添加图片并裁剪后即可下载":waiting?(ready?"可下载已完成的 "+ready+" 张；另有 "+waiting+" 张待处理或失败":"还有 "+waiting+" 张图片待裁剪"):"";
 }
 async function add(blob,name){
   const bitmap=await createImageBitmap(blob);
@@ -97,17 +116,20 @@ function render(){
   for(const file of files){
     const card=document.createElement("div");card.className="item";
     const image=document.createElement("img");
-    image.src=file.resultUrl&&!file.showOriginal?file.resultUrl:file.url;
+    const ready=resultMatches(file,plan);
+    image.src=ready&&file.resultUrl&&!file.showOriginal?file.resultUrl:file.url;
     image.alt=file.name+(file.showOriginal?" 原图":" 裁剪预览");
     image.style.objectPosition=cropObjectPosition(file);
-    if(file.showOriginal||(file.fit&&!file.resultUrl)){image.style.objectFit="contain";image.style.background="#fff"}
+    if(file.showOriginal||(file.fit&&!ready)){image.style.objectFit="contain";image.style.background="#fff"}
     const trigger=document.createElement("button");trigger.className="preview-trigger";
     trigger.setAttribute("aria-label","放大查看 "+file.name);trigger.onclick=()=>openViewer(file);trigger.append(image);
     const name=document.createElement("div");name.className="name";name.title=file.name;name.textContent=file.name;
     const meta=document.createElement("div");meta.className="meta";
-    meta.textContent=file.error?"未成功 · "+file.error:file.result
+    meta.textContent=file.error?"未成功 · "+file.error:ready
       ?"1:1 · "+file.result.width+" × "+file.result.height+" JPG"
-      :file.width+" × "+file.height+" → "+plannedSide(file,plan)+" × "+plannedSide(file,plan);
+      :file.width+" × "+file.height+(plan.mode==="custom"&&!plan.side?" · 请设置边长":
+        plan.mode==="custom"&&cropSide(file)<plan.side?" · 小于目标，不放大":
+        " → "+plannedSide(file,plan)+" × "+plannedSide(file,plan));
     const actions=document.createElement("div");actions.className="item-actions";
     const adjust=document.createElement("button");adjust.textContent="调整";
     adjust.setAttribute("aria-label","调整 "+file.name);adjust.disabled=busy;
@@ -146,14 +168,15 @@ async function processOne(file,target){
 let viewerFile=null,viewerOriginal=false;
 function updateViewer(){
   if(!viewerFile)return;
+  const resultUrl=resultMatches(viewerFile,currentPlan())?viewerFile.resultUrl:null;
   $("#viewerTitle").textContent=viewerFile.name+(viewerOriginal?" · 原图":" · 裁剪结果");
-  $("#viewerImage").src=viewerOriginal||!viewerFile.resultUrl?viewerFile.url:viewerFile.resultUrl;
+  $("#viewerImage").src=viewerOriginal||!resultUrl?viewerFile.url:resultUrl;
   $("#viewerImage").alt=viewerFile.name+(viewerOriginal?" 原图":" 裁剪结果");
-  $("#viewerToggle").hidden=!viewerFile.resultUrl;
+  $("#viewerToggle").hidden=!resultUrl;
   $("#viewerToggle").textContent=viewerOriginal?"查看结果":"查看原图";
 }
 function openViewer(file){
-  viewerFile=file;viewerOriginal=file.showOriginal||!file.resultUrl;updateViewer();$("#viewer").showModal();
+  viewerFile=file;viewerOriginal=file.showOriginal||!file.resultUrl||!resultMatches(file,currentPlan());updateViewer();$("#viewer").showModal();
 }
 $("#viewerToggle").onclick=()=>{viewerOriginal=!viewerOriginal;updateViewer()};
 $("#viewerClose").onclick=()=>$("#viewer").close();
@@ -444,7 +467,7 @@ $("#cropDone").onclick=async()=>{
   $("#cropDialog").close();
   if(!changed)return;
   Object.assign(file,next);clearResult(file);
-  if(!rerender){render();status("已应用到 "+file.name+"，点击开始 1:1 裁剪后导出。");return}
+  if(!rerender||currentPlan().problem){render();status("已应用到 "+file.name+"，设置好输出尺寸后可重新处理。");return}
   busy=true;render();
   try{
     file.result=await processOne(file,plannedSide(file,currentPlan()));
@@ -455,6 +478,8 @@ $("#cropDone").onclick=async()=>{
 };
 
 $("#sizeMode").onchange=()=>{if(!busy){render();status("")}};
+$("#customSize").oninput=()=>{if(!busy)updateControls()};
+$("#customSize").onchange=()=>{if(!busy){render();status("")}};
 $("#choose").onclick=()=>$("#files").click();
 $("#folderBtn").onclick=()=>$("#folder").click();
 for(const input of [$("#files"),$("#folder")]){
@@ -497,8 +522,8 @@ drop.ondrop=async event=>{
 };
 $("#process").onclick=async()=>{
   if(busy)return;
+  const plan=currentPlan();if(plan.problem)return;
   busy=true;render();
-  const plan=currentPlan();
   const errors=[];let processed=0;
   for(let index=0;index<files.length;index++){
     const file=files[index];if(file.result)continue;
@@ -515,12 +540,13 @@ $("#process").onclick=async()=>{
   status(errors.length?"部分裁剪失败："+errors.join("；"):"完成：裁剪 "+processed+" 张，请检查预览。");
 };
 $("#download").onclick=async()=>{
-  if(busy)return;
+  const plan=currentPlan();
+  if(busy||plan.problem||!files.some(file=>resultMatches(file,plan)))return;
   busy=true;render();status("正在打包…");
   try{
     const zip=new JSZip(),used=new Set();
     for(const file of files){
-      if(!file.result)continue;
+      if(!resultMatches(file,plan))continue;
       const base=file.name.replace(/\.[^.]+$/,"")||"image";
       let name=base+".jpg",number=2;
       while(used.has(name.toLowerCase()))name=base+"_"+number++ +".jpg";
